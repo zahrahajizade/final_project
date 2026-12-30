@@ -1,95 +1,276 @@
-<div align="center">
-
 # Temperature Monitoring & Forecasting
 
 **Arduino Uno · DHT22 · Django · SQLite · TensorFlow / Keras**
 
-[Read the project report in Persian (PDF, 103 pages)](report.pdf) · [Arduino sketch](arduino/Temperature_Monitor/Temperature_Monitor.ino) · [Forecasting code](webpage/predict_max.py)
-
-</div>
-
-I built this dashboard for my bachelor's final project to answer two questions on one screen. **What does the sensor measure right now?** And **what can past temperatures tell us about the next day's high and low in a selected city?**
-
-The central reading comes from a physical sensor. The city selector switches between historical records for **Yasuj** and **Esfahan**, so changing the city leaves the local reading unchanged.
-
 <p align="center">
-  <img src="docs/images/dashboard.png" width="720" alt="Original dashboard showing a local temperature of 27 °C and 37% humidity, with Esfahan selected and model estimates along the bottom">
+  <a href="report.pdf">Project Report (PDF)</a> ·
+  <a href="Temperature_Monitor.ino">Arduino Sketch</a> ·
+  <a href="webpage/predict_max.py">Forecasting Code</a>
 </p>
 
-*Original demonstration, December 2023. The lower row shows model outputs from the prototype.*
+---
 
-## From sensor to screen
+## Overview
 
-| Stage | What happens | Source |
+I developed this temperature monitoring and forecasting system as my Bachelor's final project.
+
+The project combines a physical temperature and humidity sensor with a web-based dashboard and deep learning models to explore two main questions:
+
+1. What are the current temperature and relative humidity measurements?
+2. Can historical temperature observations help estimate the next day's minimum and maximum temperatures in a selected city?
+
+The system uses an Arduino Uno equipped with a DHT22 (AM2302) sensor to collect real-time environmental measurements. A Django application handles data processing, database operations, and communication with the frontend.
+
+Users can switch between historical weather datasets for **Yasuj** and **Esfahan**, while the local sensor readings remain independent of the selected city.
+
+<p align="center">
+  <img src="dashboard.png" width="720" alt="Original temperature monitoring dashboard showing 27 degrees Celsius and 37 percent humidity, with Esfahan selected and model estimates">
+</p>
+
+<p align="center">
+  <em>Original project demonstration, December 2023.</em>
+</p>
+
+## System Architecture
+
+The project follows a sensor-to-dashboard architecture consisting of five main stages.
+
+| Stage | Description | Implementation |
 |---|---|---|
-| Measure | An Arduino Uno reads temperature and relative humidity every two seconds. | [Sketch](arduino/Temperature_Monitor/Temperature_Monitor.ino) |
-| Transfer | The board sends labeled readings over USB serial at 9600 baud. | [Django view](webpage/views.py) |
-| Store | SQLite holds temperature, date, time and location. Humidity is shown live. | [Data model](webpage/models.py) |
-| Estimate | Two LSTM networks estimate temperature extremes from the selected city's history. | [Low](webpage/predict_min.py) · [High](webpage/predict_max.py) |
-| Display | JavaScript polls the weather endpoint every nine seconds and updates the dashboard. | [JavaScript](static/jj.js) · [Template](webpage/templates/webpage/front_web_proj.html) |
+| Measurement | Reads temperature and relative humidity every two seconds. | Arduino Uno + DHT22 |
+| Communication | Transfers sensor measurements through USB serial communication at 9600 baud. | Serial Communication |
+| Storage | Stores temperature, date, time, and location information. | Django + SQLite |
+| Forecasting | Uses two LSTM-based models to estimate minimum and maximum temperatures. | TensorFlow / Keras |
+| Visualization | Displays real-time measurements and forecasting results. | HTML, CSS, JavaScript |
 
-## Hardware and serial format
+### Hardware Components
 
-<img align="right" width="350" src="docs/images/wiring.png" alt="Arduino Uno connected to the AM2302 sensor, with the data line on digital pin 2">
+- Arduino Uno
+- DHT22 / AM2302 temperature and humidity sensor
+- USB cable
+- Jumper wires
 
-| DHT22 / AM2302 | Arduino Uno |
+### Sensor Connections
+
+<p align="center">
+  <img src="wiring.png" width="650" alt="Arduino Uno connected to a DHT22 AM2302 sensor">
+</p>
+
+| DHT22 Pin | Arduino Uno Pin |
 |---|---|
 | VCC | 5V |
-| DATA | D2 |
+| DATA | Digital Pin 2 |
 | GND | GND |
 
-The [sketch](arduino/Temperature_Monitor/Temperature_Monitor.ino) was reconstructed from page 12 of the report. The original Django parser expects **humidity first**, including the labels and spaces shown here.
+The Arduino sketch is available in [`Temperature_Monitor.ino`](Temperature_Monitor.ino).
+
+The original Django implementation expects a labeled, humidity-first serial message:
 
 ```text
 Humidity: 29.70 %, Temp: 18.50 Celsius
 ```
 
-<br clear="right">
+**Serial compatibility note:** During later hardware testing, a comma-separated format was also used:
 
-## Data and forecasting
+```text
+23.00,45.40
+```
 
-The two spreadsheets contain **512 readings** in total. Each series covers 32 days with eight readings per day, spaced three hours apart.
+These are different formats. The Arduino output and Django serial parser must use the same format for successful communication.
 
-| City | Spreadsheet dates (inclusive) | Excel rows | SQLite rows |
-|---|---|---:|---:|
-| [Esfahan](database_esfahan.xlsx) | 15 Aug – 15 Sep 2023 | 256 | 352 |
-| [Yasuj](database_yasuj.xlsx) | 14 Oct – 14 Nov 2023 | 256 | 260 |
+## Software Architecture
 
-The SQLite snapshot contains 612 records, including observations beyond the spreadsheet dates. The two sources overlap. The original web app attempts to save local readings under Yasuj at three-hour boundaries when the browser requests data during the scheduled minute.
+The backend is developed using Django and Django REST Framework.
 
-Both models scale temperature values and process sequences of ten observations. The minimum model uses three LSTM layers and Huber loss. The maximum model uses five LSTM layers, batch normalization, dropout and mean squared error.
+The main technologies include:
 
-> **How to interpret the results**  
-> The original project aimed to predict the next day's extremes. In the archived implementation, nine of the ten observations used to define each target also appear in its input. The displayed estimates and percentages in the report therefore do not establish next-day forecast accuracy. A stronger evaluation would use disjoint input and target windows, chronological test dates and errors in °C against a persistence baseline.
+| Technology | Purpose |
+|---|---|
+| Python | Main programming language |
+| Django | Backend web framework |
+| Django REST Framework | API development |
+| SQLite | Database management |
+| TensorFlow / Keras | Deep learning implementation |
+| NumPy and Pandas | Data processing |
+| Scikit-learn | Data preprocessing |
+| JavaScript | Dynamic dashboard updates |
+| HTML / CSS | User interface |
 
-## Running the original prototype locally
+### Main Project Components
 
-1. Connect the board as shown above. Install the Adafruit DHT sensor library and its dependencies in Arduino IDE. Upload the included sketch if your board does not already emit the labeled format.
-2. Check the output at 9600 baud, then close Serial Monitor to release the port. In [views.py](webpage/views.py), replace `COM7` with the port assigned to your board.
-3. Recreate the historical Python environment. The original dependency list targets Django 4.2 and TensorFlow 2.15. It includes Windows-specific packages and the deprecated `sklearn` placeholder. For a minimal Windows setup with Python 3.11, use the commands below.
+| Component | Description |
+|---|---|
+| `config/` | Django project configuration |
+| `webpage/` | Views, models, URLs, templates, and forecasting scripts |
+| `static/` | CSS, JavaScript, and interface assets |
+| `database_files/` | Additional project database files |
+| `best_model.h5` | Saved Keras model checkpoint |
+| `db.sqlite3` | SQLite database |
+| `database_esfahan.xlsx` | Historical Esfahan dataset |
+| `database_yasuj.xlsx` | Historical Yasuj dataset |
 
-```cmd
+## Historical Data
+
+The project uses two historical temperature datasets.
+
+Each spreadsheet contains 256 observations, representing approximately 32 days of measurements with eight observations per day.
+
+| City | Date Range | Observations |
+|---|---|---:|
+| Esfahan | August 15 – September 15, 2023 | 256 |
+| Yasuj | October 14 – November 14, 2023 | 256 |
+| **Total** | | **512** |
+
+The original SQLite database contains 612 records, including additional observations beyond the spreadsheet data. The database and spreadsheets are not identical and contain overlapping records.
+
+The historical datasets are available here:
+
+- [Esfahan Dataset](database_esfahan.xlsx)
+- [Yasuj Dataset](database_yasuj.xlsx)
+- [SQLite Database](db.sqlite3)
+
+## Deep Learning and Temperature Forecasting
+
+The forecasting component uses two separate Long Short-Term Memory (LSTM) neural networks.
+
+LSTM is a type of recurrent neural network designed to learn temporal patterns and dependencies in sequential data.
+
+The original implementation contains:
+
+**1. Minimum Temperature Prediction**
+
+- Three LSTM layers.
+- Temperature scaling.
+- Input sequences containing ten observations.
+- Huber loss function.
+
+Implementation: [`predict_min.py`](webpage/predict_min.py)
+
+**2. Maximum Temperature Prediction**
+
+- Five LSTM layers.
+- Batch normalization.
+- Dropout regularization.
+- Temperature scaling.
+- Input sequences containing ten observations.
+- Mean Squared Error (MSE) loss.
+
+Implementation: [`predict_max.py`](webpage/predict_max.py)
+
+### Important Evaluation Limitation
+
+The original implementation was designed to estimate the next day's minimum and maximum temperatures.
+
+However, inspection of the archived forecasting code revealed an important limitation: nine of the ten observations used to define each target also appear in its input sequence.
+
+Consequently, the reported model outputs and percentages should not be interpreted as reliable evidence of next-day forecasting accuracy.
+
+A more rigorous evaluation would require:
+
+- Non-overlapping input and target windows.
+- Chronological training, validation, and test splits.
+- Comparison against a persistence baseline.
+- MAE, RMSE, and R² evaluation metrics.
+- Testing on unseen future dates.
+
+These improvements are important directions for future development.
+
+## Running the Original Project Locally
+
+The following instructions describe the historical local development environment.
+
+### Requirements
+
+- Python 3.11
+- Arduino IDE
+- Arduino Uno
+- DHT22 sensor
+- USB serial connection
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/zahrahajizade/final_project.git
+
+cd final_project
+```
+
+### 2. Create a Virtual Environment
+
+```bash
 py -3.11 -m venv .venv
+
 .venv\Scripts\activate
+```
+
+### 3. Install Dependencies
+
+```bash
+python -m pip install --upgrade pip
+
 python -m pip install Django==4.2.6 djangorestframework==3.14.0 pyserial==3.5 tensorflow==2.15.0 numpy==1.26.2 pandas==2.1.3 scikit-learn==1.3.2 openpyxl==3.1.2
+```
+
+### 4. Configure Arduino Communication
+
+1. Connect the Arduino Uno to the computer.
+2. Upload the Arduino sketch using Arduino IDE.
+3. Open Serial Monitor and verify the sensor output at 9600 baud.
+4. Close Serial Monitor before starting Django.
+5. Update the serial port configuration in `webpage/views.py` to match the assigned COM port.
+6. Ensure that the Arduino output format matches the Django serial parser.
+
+### 5. Run Django
+
+```bash
 python manage.py check
+
 python manage.py runserver
 ```
 
-4. Open [localhost:8000](http://127.0.0.1:8000/). Selecting a city and pressing the green button starts training inside the request. This may take several minutes. Back up `best_model.h5` beforehand because training can replace the checkpoint.
+Open the application in your browser:
 
-This is a historical, local development setup. Keep it on localhost. Review dependencies, credentials and database contents before any deployment.
+[http://127.0.0.1:8000/](http://127.0.0.1:8000/)
 
-## Inside the report
+**Note:** The original forecasting implementation performs model training during the request-handling process. This can take several minutes. Back up `best_model.h5` before running the original training workflow.
 
-The [full Persian report](report.pdf) documents the build from wiring to the final interface.
+The instructions above describe the historical prototype and are not a production deployment guide. Dependency compatibility should be verified before running the project in a newer Python environment.
 
-| Pages | Topic |
+## Project Report
+
+The complete Persian technical report documents the implementation, experiments, hardware configuration, software architecture, and forecasting methodology.
+
+**[Read the Full Project Report (PDF – 103 Pages)](report.pdf)**
+
+| Pages | Contents |
 |---|---|
-| 7–17 | Hardware, wiring, Arduino sketch and serial output |
-| 18–54 | Django, API views, database models and migrations |
-| 55–79 | HTML, CSS, JavaScript and spreadsheet import |
+| 7–17 | Hardware components, Arduino connections, and sensor readings |
+| 18–54 | Django backend, API views, database models, and migrations |
+| 55–79 | HTML, CSS, JavaScript, and data import |
 | 80–95 | Temperature forecasting and LSTM implementation |
-| 96–103 | Screenshots from the original demonstration |
+| 96–103 | Original application screenshots and final demonstration |
 
-**Zahra Hajizadeh** · Yasouj University · Bachelor's final project · December 2023
+## Future Improvements
+
+Potential directions for extending the project include:
+
+- Collecting larger and more diverse weather datasets.
+- Improving the temporal forecasting methodology.
+- Comparing LSTM with GRU, XGBoost, and statistical baselines.
+- Introducing proper chronological evaluation.
+- Improving real-time sensor data management.
+- Adding interactive historical temperature visualizations.
+- Deploying the application using a production-ready architecture.
+
+## Author
+
+**Zahra Hajizadeh**
+
+Bachelor's Final Project  
+Yasuj University
+
+**Research Interests:** Artificial Intelligence · Deep Learning · Time Series Forecasting · Computer Vision · Vision-Language Models
+
+---
+
+*This repository presents the original academic implementation and its accompanying documentation. The historical code, datasets, and reported results are preserved for transparency and reproducibility.*
